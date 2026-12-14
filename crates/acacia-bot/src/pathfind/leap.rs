@@ -1,0 +1,228 @@
+// 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+//! The leap controller: sprint at a target cell, jump and land standing in it (or fall into its water).
+
+use acacia_physics::BlockPos;
+
+use super::control::{Controller, LAND_EPS, Phase, centre, standing_on, yaw_to};
+use super::profile::Aim;
+use super::rollout::Body;
+use crate::movement::Controls;
+
+/// Ticks a leap may take, run-up included.
+pub(crate) const MAX_LEAP_TICKS: u16 = 40;
+/// Below the target's floor by this much, a leap has failed.
+const FELL: f32 = 1.5;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum JumpAt {
+    /// On the last tick walking on would still be on the ground.
+    Edge,
+    /// On the move's k-th tick (0 = first), or the first one on the ground after it.
+    Tick(u8),
+    /// Once this far (blocks) along the move from where it started.
+    Along(f32),
+    /// Once the feet are this near (blocks, horizontally) the target's centre: a planned takeoff kept as a place, which
+    /// a start running faster or slower than planned still reaches ([`LeapCtl::anchored`]).
+    Within(f32),
+    /// Never: run off the edge and drop.
+    Never,
+}
+
+/// A neo's steering, kept relative to the target cell (so a shifted leap keeps it), in lane coordinates from the
+/// start cell's centre. It chases a carrot `ahead` along the lane: on the ground on the run line `lean` across, near
+/// the floor's side edge; in the air on a line `out` clear of the wall's side; and once the feet are `past` clear of
+/// the wall's far face, the target itself.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Neo {
+    /// Unit cell steps: along the lane, and across it to the open side.
+    pub lane: (i8, i8),
+    pub side: (i8, i8),
+    /// Cells from the start to the target along the lane, and across it to the open side.
+    pub reach: u8,
+    pub across: i8,
+    /// The first and last wall cells along the lane (cells from the start).
+    pub wall: (u8, u8),
+    pub ahead: f32,
+    pub lean: f32,
+    pub out: f32,
+    pub past: f32,
+}
+
+/// Half the player's width: the feet this far from a face put the box against it.
+const HALF_WIDTH: f32 = 0.3;
+
+impl Neo {
+    /// Where to look from `b`, in world xz.
+    fn aim(&self, b: &Body, target: BlockPos) -> [f32; 2] {
+        let [tx, tz] = centre(target);
+        let (l, s) = ([f32::from(self.lane.0), f32::from(self.lane.1)], [f32::from(self.side.0), f32::from(self.side.1)]);
+        let (reach, across) = (f32::from(self.reach), f32::from(self.across));
+        let start = [tx - l[0] * reach - s[0] * across, tz - l[1] * reach - s[1] * across];
+        let along = (b.pos[0] - start[0]) * l[0] + (b.pos[2] - start[1]) * l[1];
+        if along >= f32::from(self.wall.1) + 0.5 + HALF_WIDTH + self.past {
+            return [tx, tz];
+        }
+        let across = if b.on_ground { self.lean } else { 0.5 + HALF_WIDTH + self.out };
+        let a = along + self.ahead;
+        [start[0] + l[0] * a + s[0] * across, start[1] + l[1] * a + s[1] * across]
+    }
+
+    /// Down on the target's floor with the box over its block's edge (the feet beyond the cell): walk in.
+    fn on_edge(b: &Body, target: BlockPos, feet: f32) -> bool {
+        let [tx, tz] = centre(target);
+        b.on_ground && (b.pos[1] - feet).abs() < LAND_EPS && (b.pos[0] - tx).abs() < 0.8 && (b.pos[2] - tz).abs() < 0.8
+    }
+
+}
+
+/// Sprints at `target`, jumps and lands standing in its cell.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LeapCtl {
+    pub target: BlockPos,
+    /// Feet height standing on the target.
+    pub feet: f32,
+    /// The target is water: done once the feet are in its cell.
+    pub wet: bool,
+    /// The target is a ladder or vine: done once the feet are in its cell, caught on it.
+    pub climb: bool,
+    pub jump: JumpAt,
+    /// Let go of forward after this many ticks in the air.
+    pub coast: Option<u8>,
+    /// Degrees added to the line at the target while on the ground: the takeoff yaw.
+    pub yaw_off: f32,
+    /// Keep turning at the target in the air (until coasting).
+    pub air_aim: bool,
+    /// Round a wall's end instead of straight at the target.
+    pub neo: Option<Neo>,
+    /// A hop on flat ground: coming down beside the target at its level is as good.
+    pub slack: bool,
+    /// Down at the target's floor height with the box over its cell counts, the feet past it: a full-speed landing on
+    /// the front edge of a one-block stone ([`Shape::far`](super::shape::Shape::far)).
+    pub overhang: bool,
+    pub aim: Aim,
+    t: u16,
+    air: u16,
+    grounded: bool,
+    jumped: bool,
+    origin: Option<[f32; 2]>,
+    takeoff: Option<u16>,
+}
+
+impl LeapCtl {
+    pub fn new(target: BlockPos, feet: f32, jump: JumpAt, coast: Option<u8>, aim: Aim) -> Self {
+        let (t, air, grounded, jumped, origin, takeoff) = (0, 0, false, false, None, None);
+        Self { target, feet, wet: false, climb: false, jump, coast, yaw_off: 0.0, air_aim: false, neo: None, slack: false, overhang: false, aim, t, air, grounded, jumped, origin, takeoff }
+    }
+
+    /// The tick the jump was pressed on, once it was.
+    pub fn takeoff(&self) -> Option<u16> {
+        self.takeoff
+    }
+
+    /// Left the ground since the move started.
+    pub fn airborne(&self) -> bool {
+        self.air > 0
+    }
+
+    fn landed(&self, b: &Body) -> bool {
+        if self.wet {
+            return b.cell() == [self.target[0], self.target[2]] && b.pos[1] < (self.target[1] + 1) as f32;
+        }
+        if self.climb {
+            return b.cell() == [self.target[0], self.target[2]] && b.pos[1].floor() as i32 == self.target[1];
+        }
+        if self.slack {
+            let [x, z] = b.cell();
+            return b.on_ground && (b.pos[1] - self.feet).abs() < LAND_EPS && (x - self.target[0]).abs() <= 1 && (z - self.target[2]).abs() <= 1;
+        }
+        if self.overhang && b.on_ground && (b.pos[1] - self.feet).abs() < LAND_EPS {
+            let over = |v: f32, lo: i32| v + HALF_WIDTH > lo as f32 && v - HALF_WIDTH < (lo + 1) as f32;
+            return over(b.pos[0], self.target[0]) && over(b.pos[2], self.target[2]);
+        }
+        standing_on(b, self.target, self.feet)
+    }
+
+    fn to_target(&self, b: &Body) -> f32 {
+        let [tx, tz] = centre(self.target);
+        (b.pos[0] - tx).hypot(b.pos[2] - tz)
+    }
+
+    /// A tick takeoff (on `takeoff` of the run `bodies`) as the place it happened ([`JumpAt::Within`]), when the run
+    /// was on no ground as near before it, so the same run results.
+    pub fn anchored(mut self, bodies: &[Body], takeoff: Option<u16>) -> Self {
+        let (JumpAt::Tick(_), Some(t)) = (self.jump, takeoff) else { return self };
+        let d = self.to_target(&bodies[usize::from(t)]);
+        if bodies[..usize::from(t)].iter().all(|b| !b.on_ground || self.to_target(b) > d) {
+            self.jump = JumpAt::Within(d);
+        }
+        self
+    }
+
+    fn along(&self, origin: [f32; 2], b: &Body) -> f32 {
+        let [tx, tz] = centre(self.target);
+        let (sx, sz) = (tx - origin[0], tz - origin[1]);
+        ((b.pos[0] - origin[0]) * sx + (b.pos[2] - origin[1]) * sz) / sx.hypot(sz).max(1e-3)
+    }
+}
+
+impl Controller for LeapCtl {
+    fn step(&mut self, b: &Body, peek: &mut dyn FnMut(&Controls) -> Body, c: &mut Controls) -> Phase {
+        let origin = *self.origin.get_or_insert([b.pos[0], b.pos[2]]);
+        if self.air > 0 && self.landed(b) {
+            return Phase::Done;
+        }
+        if self.neo.is_some() && self.air > 0 && Neo::on_edge(b, self.target, self.feet) && self.t < MAX_LEAP_TICKS {
+            self.t += 1;
+            (c.strafe, c.sneak, c.jump, c.pitch, c.forward, c.sprint) = (0.0, false, false, 0.0, 1.0, false);
+            c.yaw = self.aim.turn(b.yaw, yaw_to(b, centre(self.target)));
+            return Phase::Going;
+        }
+        // Landed elsewhere, or a jump pressed on the ground did not lift off.
+        if b.on_ground && (self.air > 0 || self.jumped) {
+            return Phase::Failed;
+        }
+        if self.t >= MAX_LEAP_TICKS || b.pos[1] < self.feet - FELL {
+            return Phase::Failed;
+        }
+        // Falling below a dry target's floor in the air, it can no longer be reached.
+        if !self.wet && self.air > 0 && b.vel[1] < 0.0 && b.pos[1] < self.feet - LAND_EPS {
+            return Phase::Failed;
+        }
+        let tick = self.t;
+        self.t += 1;
+        // Air before the first ground contact (a start still settling) is no leap.
+        self.grounded |= b.on_ground;
+        if !b.on_ground && self.grounded {
+            self.air += 1;
+        }
+        (c.strafe, c.sneak, c.jump, c.pitch) = (0.0, false, false, 0.0);
+        let coasting = self.coast.is_some_and(|k| self.air >= u16::from(k));
+        if let Some(neo) = self.neo {
+            if b.on_ground || !coasting {
+                c.yaw = self.aim.turn(b.yaw, yaw_to(b, neo.aim(b, self.target)));
+            }
+        } else if b.on_ground {
+            c.yaw = self.aim.turn(b.yaw, yaw_to(b, centre(self.target)) + self.yaw_off);
+        } else if self.air_aim && !coasting {
+            c.yaw = self.aim.turn(b.yaw, yaw_to(b, centre(self.target)));
+        }
+        (c.forward, c.sprint) = if coasting { (0.0, false) } else { (1.0, true) };
+        if b.on_ground {
+            c.jump = match self.jump {
+                // A neo's edge is also the wall it runs along to: jump before the box meets its near face.
+                JumpAt::Edge => {
+                    let next = peek(c);
+                    !next.on_ground || (self.neo.is_some() && next.h_collision)
+                }
+                JumpAt::Tick(k) => tick >= u16::from(k),
+                JumpAt::Along(x) => self.along(origin, b) >= x,
+                JumpAt::Within(d) => self.to_target(b) <= d,
+                JumpAt::Never => false,
+            };
+            if c.jump {
+                (self.jumped, self.takeoff) = (true, Some(tick));
+            }
+        }
+        Phase::Going
+    }
+}

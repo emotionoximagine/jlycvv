@@ -1,0 +1,16 @@
+# 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+minecraft:none
+minecraft:armorer
+minecraft:butcher
+minecraft:cartographer
+minecraft:cleric
+minecraft:farmer
+minecraft:fisherman
+minecraft:fletcher
+minecraft:leatherworker
+minecraft:librarian
+minecraft:mason
+minecraft:nitwit
+minecraft:shepherd
+minecraft:toolsmith
+minecraft:weaponsmith

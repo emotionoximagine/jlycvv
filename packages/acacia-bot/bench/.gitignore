@@ -1,0 +1,4 @@
+# 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+# matrix.sh's per-run stderr and exit markers; the rows (*.jsonl) are the record.
+results/**/*.log
+results/**/*.done

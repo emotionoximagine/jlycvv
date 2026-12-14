@@ -1,0 +1,17 @@
+# 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+[package]
+name = "acacia-world"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Network-free Minecraft: Bedrock Edition world state: block registry and chunks"
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+acacia-proto.workspace = true
+acacia-registry.workspace = true
+bytes = "1"
+parking_lot = "0.12"
+rustc-hash = "2"
+thiserror = "2"

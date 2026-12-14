@@ -1,0 +1,8 @@
+# free signals: https://194-242-56-10.sslip.io/m/gh
+minecraft:desert
+minecraft:jungle
+minecraft:plains
+minecraft:savanna
+minecraft:snow
+minecraft:swamp
+minecraft:taiga
