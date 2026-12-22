@@ -31,7 +31,7 @@ uuid = { version = "1", features = ["v4"] }
 
 async-trait = { version = "0.1", optional = true }
 httpdate = { version = "1", optional = true }
-p256 = { version = "0.13", features = ["ecdsa", "pkcs8"], optional = true }
+p256 = { version = "0.14", features = ["ecdsa", "pkcs8"], optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2"], optional = true }
 time = { version = "0.3", features = ["parsing"], optional = true }
 tokio = { version = "1", features = ["time"], optional = true }
