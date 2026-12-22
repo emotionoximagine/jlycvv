@@ -19,7 +19,7 @@ md-5 = "0.10"
 rsa = { version = "0.9", default-features = false, features = ["std", "u64_digit", "pem"] }
 rustc-hash = "2"
 sha1 = "0.10"
-sha2 = { version = "0.10", features = ["oid"] }
+sha2 = { version = "0.11", features = ["oid"] }
 thiserror = "2"
 tokio = { version = "1.53.1", features = ["net", "io-util", "rt", "time", "macros"] }
 

@@ -63,7 +63,7 @@ dependencies = [
  "rsa",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "time",
  "tokio",
@@ -124,7 +124,7 @@ dependencies = [
  "p384",
  "rand_core 0.6.4",
  "serde_json",
- "sha2",
+ "sha2 0.11.3",
  "socket2",
  "str0m",
  "thiserror 2.0.21",
@@ -199,7 +199,7 @@ dependencies = [
  "rsa",
  "rustc-hash 2.1.3",
  "sha1 0.10.7",
- "sha2",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tokio",
 ]
@@ -289,7 +289,7 @@ dependencies = [
  "rcgen",
  "serde_json",
  "sha1 0.10.7",
- "sha2",
+ "sha2 0.11.3",
  "str0m",
  "thiserror 2.0.21",
  "time",
@@ -365,7 +365,7 @@ dependencies = [
  "rustc-hash 2.1.3",
  "serde",
  "serde_json",
- "sha2",
+ "sha2 0.11.3",
  "thiserror 2.0.21",
  "tracing",
  "wgpu",
@@ -383,7 +383,7 @@ dependencies = [
  "ctr",
  "flate2",
  "p384",
- "sha2",
+ "sha2 0.11.3",
  "snap",
  "thiserror 2.0.21",
  "tracing",
@@ -1510,7 +1510,7 @@ dependencies = [
  "rand_core 0.6.4",
  "rcgen",
  "sec1",
- "sha2",
+ "sha2 0.10.9",
  "signature",
  "spki",
  "subtle",
@@ -3418,7 +3418,7 @@ dependencies = [
  "ecdsa",
  "elliptic-curve",
  "primeorder",
- "sha2",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -3430,7 +3430,7 @@ dependencies = [
  "ecdsa",
  "elliptic-curve",
  "primeorder",
- "sha2",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -4082,7 +4082,7 @@ dependencies = [
  "pkcs1",
  "pkcs8",
  "rand_core 0.6.4",
- "sha2",
+ "sha2 0.10.9",
  "signature",
  "spki",
  "subtle",
@@ -4389,6 +4389,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sha2"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
+dependencies = [
+ "cfg-if",
+ "cpufeatures 0.3.1",
+ "digest 0.11.3",
+]
+
+[[package]]
 name = "sharded-slab"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4601,7 +4612,7 @@ dependencies = [
  "hmac",
  "p256",
  "sha1 0.10.7",
- "sha2",
+ "sha2 0.10.9",
  "str0m-proto",
  "time",
 ]
